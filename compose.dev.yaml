@@ -1,0 +1,137 @@
+services:
+  # Laravel Application
+  laravel:
+    build:
+      context: .
+      dockerfile: docker/common/php-fpm/Dockerfile
+    container_name: laravel-app
+    restart: unless-stopped
+    working_dir: /var/www/html
+    volumes:
+      - ./:/var/www/html
+      - ./docker/development/php-fpm/entrypoint.sh:/usr/local/bin/entrypoint.sh
+    entrypoint: ["/usr/local/bin/entrypoint.sh"]
+    command: ["php-fpm"]
+    ports:
+      - "9001:9000"
+    networks:
+      - laravel-network
+    depends_on:
+      - mysql
+      - memcached
+      - redis
+    environment:
+      - DB_CONNECTION=mysql
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_DATABASE=laravel
+      - DB_USERNAME=laravel
+      - DB_PASSWORD=secret
+      - CACHE_DRIVER=redis
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - MEMCACHED_HOST=memcached
+
+  # Nginx Web Server
+  nginx:
+    build:
+      context: ./docker/development/nginx
+      dockerfile: Dockerfile
+    container_name: laravel-nginx
+    restart: unless-stopped
+    ports:
+      - "8087:80"
+    volumes:
+      - ./:/var/www/html
+    networks:
+      - laravel-network
+    depends_on:
+      - laravel
+
+  # Workspace Container
+  workspace:
+    build:
+      context: ./docker/development/workspace
+      dockerfile: Dockerfile
+    container_name: laravel-workspace
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./:/var/www/html
+    networks:
+      - laravel-network
+    tty: true
+    stdin_open: true
+
+  # MySQL Database
+  mysql:
+    image: mysql:8.0
+    container_name: laravel-mysql
+    restart: unless-stopped
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_DATABASE: laravel
+      MYSQL_USER: laravel
+      MYSQL_PASSWORD: secret
+      MYSQL_ROOT_PASSWORD: root
+    volumes:
+      - mysql-data:/var/lib/mysql
+    networks:
+      - laravel-network
+
+  # phpMyAdmin
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+    platform: linux/amd64
+    container_name: laravel-phpmyadmin
+    restart: unless-stopped
+    ports:
+      - "8088:80"
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+      MYSQL_ROOT_PASSWORD: root
+      UPLOAD_LIMIT: 1024M
+      MEMORY_LIMIT: 1024M
+      MAX_EXECUTION_TIME: 300
+    volumes:
+      - ./docker/development/phpmyadmin/uploads.ini:/usr/local/etc/php/conf.d/php-phpmyadmin.ini
+    networks:
+      - laravel-network
+    depends_on:
+      - mysql
+
+  # Memcached
+  memcached:
+    image: memcached:1.6-alpine
+    container_name: laravel-memcached
+    restart: unless-stopped
+    ports:
+      - "11212:11211"
+    command: memcached -m 64
+    networks:
+      - laravel-network
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: laravel-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - laravel-network
+
+volumes:
+  mysql-data:
+    driver: local
+  redis-data:
+    driver: local
+
+networks:
+  laravel-network:
+    driver: bridge
